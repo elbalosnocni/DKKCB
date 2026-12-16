@@ -69,6 +69,17 @@ body {
 <body>
 
 <div id="adminPanel" style="display:none;">
+
+<!-- Nút xuất Excel nổi: luôn hiển thị sau khi đăng nhập quản trị -->
+<button
+  type="button"
+  id="btnExportExcelFloat"
+  class="btn btn-success shadow"
+  onclick="downloadExcel()"
+  style="position:fixed;right:20px;bottom:20px;z-index:2000;border-radius:28px;padding:12px 20px;font-weight:700;"
+>
+  ⬇️ Lưu Excel danh sách đăng ký
+</button>
   
 <div class="container-fluid">
 
