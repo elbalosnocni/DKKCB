@@ -244,6 +244,17 @@
           <i class="fas fa-file-excel me-1"></i> ⬇️ Lưu Excel danh sách đăng ký
         </button>
       </div>
+      <div class="row g-2 align-items-center mb-2">
+        <div class="col-md-8">
+          <input type="search" id="searchRegistered" class="form-control form-control-sm"
+            placeholder="🔎 Tìm theo mã NV, họ tên, bộ phận, KCB cũ, bệnh viện mới, mã BV..."
+            oninput="filterAdminRegistrations()" autocomplete="off">
+        </div>
+        <div class="col-md-4 d-flex align-items-center justify-content-md-end gap-2">
+          <small class="text-muted" id="registeredSearchInfo">0 kết quả</small>
+          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="clearAdminRegistrationSearch()">Xóa tìm kiếm</button>
+        </div>
+      </div>
       <div class="table-responsive" style="max-height: 350px;">
         <table class="table table-sm table-striped table-bordered small text-nowrap">
           <thead class="table-dark sticky-top">
@@ -253,10 +264,11 @@
               <th>Họ và Tên</th>
               <th>Bộ phận</th>
               <th>Bệnh viện mới</th>
+              <th style="min-width:130px">Thao tác</th>
             </tr>
           </thead>
           <tbody id="tableBodyAdmin">
-            <tr><td colspan="5" class="text-center text-muted">Chưa có dữ liệu</td></tr>
+            <tr><td colspan="6" class="text-center text-muted">Chưa có dữ liệu</td></tr>
           </tbody>
         </table>
       </div>
@@ -457,6 +469,98 @@
     return response.json();
   }
 
+
+  // Tìm kiếm và xóa từng đăng ký ngay trên Dashboard tích hợp trong index.html.
+  function normalizeAdminSearch(value) {
+    return String(value == null ? "" : value).toLocaleLowerCase("vi")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim();
+  }
+
+  function escapeAdminHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch) {
+      return ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[ch];
+    });
+  }
+
+  function filterAdminRegistrations() {
+    const input = document.getElementById("searchRegistered");
+    const keyword = normalizeAdminSearch(input ? input.value : "");
+    const filtered = registeredList.filter(function(item) {
+      const text = [item.tg,item.manv,item.hoten,item.bophan,item.chucvu,item.kcbcu,item.bvmoi,item.mabv]
+        .map(normalizeAdminSearch).join(" ");
+      return !keyword || text.includes(keyword);
+    });
+    renderAdminRegistrationRows(filtered);
+  }
+
+  function clearAdminRegistrationSearch() {
+    const input = document.getElementById("searchRegistered");
+    if (input) input.value = "";
+    filterAdminRegistrations();
+  }
+
+  function renderAdminRegistrationRows(rows) {
+    const tbody = document.getElementById("tableBodyAdmin");
+    const info = document.getElementById("registeredSearchInfo");
+    if (!tbody) return;
+    const list = Array.isArray(rows) ? rows : registeredList;
+    if (info) info.textContent = list.length + " / " + registeredList.length + " kết quả";
+    if (!list.length) {
+      const searching = !!(document.getElementById("searchRegistered") || {}).value;
+      tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">' +
+        (searching ? "Không tìm thấy nhân viên phù hợp" : "Chưa có ai đăng ký") + '</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(function(item) {
+      const row = Number(item.rowNumber);
+      const safeRow = Number.isInteger(row) && row >= 2 ? row : 0;
+      return '<tr>' +
+        '<td>' + escapeAdminHtml(item.tg) + '</td>' +
+        '<td>' + escapeAdminHtml(item.manv) + '</td>' +
+        '<td class="fw-bold">' + escapeAdminHtml(item.hoten) + '</td>' +
+        '<td>' + escapeAdminHtml(item.bophan) + '</td>' +
+        '<td>' + escapeAdminHtml(item.bvmoi) + '</td>' +
+        '<td><button type="button" class="btn btn-outline-danger btn-sm" ' +
+        (safeRow ? 'onclick="deleteOneAdminRegistration(' + safeRow + ')"' : 'disabled') +
+        ' title="Xóa đăng ký của nhân viên này">🗑️ Xóa đăng ký</button></td>' +
+        '</tr>';
+    }).join("");
+  }
+
+  async function deleteOneAdminRegistration(rowNumber) {
+    const selected = registeredList.find(function(item) { return Number(item.rowNumber) === Number(rowNumber); });
+    if (!selected) return alert("Không tìm thấy bản ghi. Vui lòng tải lại trang quản trị.");
+    const confirmed = confirm("XÁC NHẬN XÓA ĐĂNG KÝ\n\nNhân viên: " + (selected.hoten || "") +
+      "\nMã NV: " + (selected.manv || "") + "\n\nChỉ bản ghi này sẽ bị xóa. Thao tác không thể hoàn tác.");
+    if (!confirmed) return;
+    try {
+      const result = await apiPost({action:"deleteDangKy", rowNumber:Number(rowNumber), u:ADMIN_USER, p:ADMIN_PASS});
+      if (!result || !result.success) throw new Error(result && result.msg ? result.msg : "Máy chủ không xác nhận xóa.");
+      // Đọc lại danh sách từ máy chủ để đồng bộ số lượng và dữ liệu mới nhất.
+      const fresh = await apiPost({action:"adminLogin", u:ADMIN_USER, p:ADMIN_PASS});
+      if (!fresh || !fresh.success) throw new Error("Đã xóa nhưng không tải lại được danh sách. Hãy đăng nhập lại.");
+      registeredList = Array.isArray(fresh.list) ? fresh.list : [];
+      $("#totalReg").text(registeredList.length);
+      renderAdminRegistrationRows();
+      updateAdminReport("reportBoPhanBody", fresh.reportBoPhan || [], "primary");
+      updateAdminReport("reportBenhVienBody", fresh.reportBenhVien || [], "success");
+      alert("Đã xóa đăng ký của " + (selected.hoten || selected.manv) + ".");
+    } catch (err) {
+      console.error("Lỗi xóa đăng ký:", err);
+      alert("Không xóa được đăng ký: " + (err.message || err));
+    }
+  }
+
+  function updateAdminReport(id, rows, color) {
+    const tbody = document.getElementById(id);
+    if (!tbody) return;
+    if (!rows.length) { tbody.innerHTML = '<tr><td colspan="2" class="text-center text-muted py-3">Không có dữ liệu</td></tr>'; return; }
+    tbody.innerHTML = rows.map(function(item) {
+      return '<tr><td class="text-start ps-3 fw-bold">' + escapeAdminHtml(item.name) +
+        '</td><td><span class="badge bg-' + color + '">' + Number(item.count || 0) + '</span></td></tr>';
+    }).join("");
+  }
+
   function initAutocompletes() {
     $("#toggleCCCD").off("click").on("click", function() {
       const input = document.getElementById("inputCCCD");
@@ -608,23 +712,7 @@
 
         registeredList = Array.isArray(res.list) ? res.list : [];
         $("#totalReg").text(registeredList.length);
-        
-        // 1. ĐỔ DỮ LIỆU BẢNG CHI TIẾT ĐĂNG KÝ
-        let html = "";
-        if(registeredList.length === 0) {
-          html = '<tr><td colspan="5" class="text-center">Chưa có ai đăng ký</td></tr>';
-        } else {
-          registeredList.forEach(item => {
-            html += `<tr>
-              <td>${item.tg}</td>
-              <td>${item.manv}</td>
-              <td class="fw-bold">${item.hoten}</td>
-              <td>${item.bophan}</td>
-              <td>${item.bvmoi}</td>
-            </tr>`;
-          });
-        }
-        $("#tableBodyAdmin").html(html);
+        renderAdminRegistrationRows();
 
         // 2. ĐỔ DỮ LIỆU BÁO CÁO BỘ PHẬN
         let htmlBP = "";
