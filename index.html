@@ -170,6 +170,32 @@
         </div>
       </div>
 
+      <!-- QUẢN LÝ DANH MỤC: CHỈ HIỆN TRONG DASHBOARD QUẢN TRỊ -->
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body">
+          <h6 class="fw-bold mb-1"><i class="fas fa-file-upload me-2"></i>Quản lý danh mục bằng Excel</h6>
+          <p class="small text-muted mb-3">Tải file mẫu, điền dữ liệu từ dòng 4 rồi upload. Hệ thống kiểm tra cấu trúc và số dòng trước khi thay thế; danh sách cũ được sao lưu thành sheet riêng. Sheet DangKyMoi không bị tác động.</p>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <div class="border rounded-3 p-3 h-100">
+                <h6 class="fw-bold text-success"><i class="fas fa-hospital me-1"></i>Danh sách Bệnh viện (Benhvien)</h6>
+                <button type="button" class="btn btn-outline-success btn-sm w-100 mb-2" onclick="downloadCatalogTemplate('Benhvien')"><i class="fas fa-download me-1"></i>Tải Excel mẫu Benhvien</button>
+                <input type="file" id="fileBenhvien" class="form-control" accept=".xlsx,.xls">
+                <button type="button" class="btn btn-success w-100 mt-2" onclick="uploadCatalogExcel('Benhvien')"><i class="fas fa-upload me-1"></i>Upload và thay thế Benhvien</button>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="border rounded-3 p-3 h-100">
+                <h6 class="fw-bold text-warning"><i class="fas fa-clipboard-list me-1"></i>Danh sách KCB cũ (DKCu)</h6>
+                <button type="button" class="btn btn-outline-warning btn-sm w-100 mb-2" onclick="downloadCatalogTemplate('DKCu')"><i class="fas fa-download me-1"></i>Tải Excel mẫu DKCu</button>
+                <input type="file" id="fileDKCu" class="form-control" accept=".xlsx,.xls">
+                <button type="button" class="btn btn-warning w-100 mt-2" onclick="uploadCatalogExcel('DKCu')"><i class="fas fa-upload me-1"></i>Upload và thay thế DKCu</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="row g-3 mb-4">
         <!-- Báo cáo theo Bộ phận -->
         <div class="col-md-6">
@@ -638,6 +664,59 @@
       console.error(error);
     });
   });
+
+  function downloadCatalogTemplate(type) {
+    if (typeof XLSX === "undefined") return alert("Không tải được thư viện Excel. Vui lòng tải lại trang.");
+    const isBV = type === "Benhvien";
+    const rows = isBV
+      ? [["DANH SÁCH CƠ SỞ KCB NHẬN ĐĂNG KÝ KCB BAN ĐẦU"],[],["STT","Tên Bệnh viện","Mã Bệnh viện","Cấp chuyên môn","Loại hình BV","Địa chỉ","Thời Gian KCB"]]
+      : [["DANH SÁCH KHÁM CHỮA BỆNH BAN ĐẦU"],[],["STT","HỌ VÀ TÊN","SỐ BẢO HIỂM","NƠI ĐĂNG KÝ KCB CŨ"]];
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = isBV ? [{wch:8},{wch:42},{wch:16},{wch:20},{wch:18},{wch:48},{wch:55}] : [{wch:8},{wch:32},{wch:20},{wch:65}];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,type);
+    XLSX.writeFile(wb,isBV?"Mau_upload_Benhvien.xlsx":"Mau_upload_DKCu.xlsx");
+  }
+
+  function validateCatalogFile(type, rows) {
+    const isBV=type==="Benhvien";
+    const expected=isBV?["stt","tên bệnh viện","mã bệnh viện","cấp chuyên môn","loại hình bv","địa chỉ","thời gian kcb"]:["stt","họ và tên","số bảo hiểm","nơi đăng ký kcb cũ"];
+    const errors=[]; let valid=0, errorRows=0;
+    if(!rows||rows.length<4) return {valid:0,errorRows:1,errors:["File phải có tiêu đề ở dòng 1, dòng 2 trống, tiêu đề cột ở dòng 3 và dữ liệu từ dòng 4."]};
+    const header=(rows[2]||[]).map(v=>String(v==null?"":v).trim().toLowerCase());
+    expected.forEach((v,i)=>{if((header[i]||"")!==v)errors.push("Sai tiêu đề cột "+String.fromCharCode(65+i)+": cần '"+v+"'.");});
+    for(let i=3;i<rows.length;i++){
+      const r=Array.isArray(rows[i])?rows[i]:[]; const v=r.slice(0,expected.length).map(x=>String(x==null?"":x).trim());
+      if(v.every(x=>!x))continue;
+      const missing=isBV?(!v[1]?"Thiếu tên bệnh viện":(!v[2]?"Thiếu mã bệnh viện":"")):(!v[1]?"Thiếu họ tên":(!v[2]?"Thiếu số bảo hiểm":(!v[3]?"Thiếu nơi KCB cũ":"")));
+      if(missing){errorRows++;errors.push("Dòng "+(i+1)+": "+missing);}else valid++;
+    }
+    if(errors.some(x=>x.startsWith("Sai tiêu đề"))) errorRows++;
+    if(!valid) errors.push("Không có dòng dữ liệu hợp lệ.");
+    return {valid,errorRows,errors};
+  }
+
+  async function uploadCatalogExcel(type) {
+    const input=document.getElementById(type==="Benhvien"?"fileBenhvien":"fileDKCu");
+    if(!input||!input.files||!input.files.length)return alert("Vui lòng chọn file Excel!");
+    const file=input.files[0];
+    if(!/\.(xlsx|xls)$/i.test(file.name))return alert("Chỉ chấp nhận file .xlsx hoặc .xls.");
+    try{
+      const wb=XLSX.read(await file.arrayBuffer(),{type:"array",raw:false});
+      if(!wb.SheetNames.length)throw new Error("File không có sheet.");
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:"",raw:false});
+      const check=validateCatalogFile(type,rows);
+      const summary="Số dòng hợp lệ: "+check.valid+"\nSố dòng lỗi: "+check.errorRows;
+      if(check.errors.length){alert("KIỂM TRA FILE\n\n"+summary+"\n\n"+check.errors.slice(0,12).join("\n")+"\n\nKhông ghi dữ liệu. Danh sách cũ được giữ nguyên.");return;}
+      const label=type==="Benhvien"?"danh sách Bệnh viện":"danh sách KCB cũ";
+      if(!confirm("XÁC NHẬN THAY THẾ TOÀN BỘ\n\nFile: "+file.name+"\nDanh mục: "+label+"\n"+summary+"\n\nHệ thống sẽ sao lưu sheet cũ trước khi thay thế. DangKyMoi không bị thay đổi. Tiếp tục?"))return;
+      const res=await apiPost({action:type==="Benhvien"?"uploadBenhvien":"uploadDKCu",rows:rows,u:ADMIN_USER,p:ADMIN_PASS});
+      if(!res||!res.success)throw new Error(res&&res.msg?res.msg:"Máy chủ không xác nhận cập nhật.");
+      alert("CẬP NHẬT THÀNH CÔNG\n\n"+res.msg);input.value="";
+      // Tải lại dữ liệu danh mục từ Web App sau khi upload.
+      const fresh=await fetch(API_URL).then(r=>r.json());
+      if(fresh&&Array.isArray(fresh.benhvien)){db.benhvien=fresh.benhvien;initAutocompletes();}
+    }catch(err){console.error(err);alert("Upload thất bại: "+(err.message||err)+"\nDanh sách cũ chỉ được thay thế khi máy chủ xác nhận thành công.");}
+  }
 
   $("#btnSaveDate").click(function() {
     let newDateVal = $("#inputNewDate").val();

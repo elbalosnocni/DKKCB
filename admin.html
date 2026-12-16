@@ -306,6 +306,7 @@ Upload DSCNV
 <div class="upload-box">
 
 <h6>🏥 Benhvien</h6>
+<button type="button" class="btn btn-outline-success btn-sm w-100 mb-2" onclick="downloadCatalogTemplate('Benhvien')">⬇ Tải file Excel mẫu Benhvien</button>
 
 <input
   type="file"
@@ -333,6 +334,7 @@ Upload Benhvien
 <div class="upload-box">
 
 <h6>📋 DKCu</h6>
+<button type="button" class="btn btn-outline-warning btn-sm w-100 mb-2" onclick="downloadCatalogTemplate('DKCu')">⬇ Tải file Excel mẫu DKCu</button>
 
 <input
   type="file"
@@ -1333,211 +1335,84 @@ function downloadExcel() {
 // UPLOAD EXCEL
 // ============================================================
 
-async function uploadExcel(type) {
-
-    let inputId = "";
-    let action = "";
-
-
-    if (type === "DSCNV") {
-
-        inputId =
-            "fileDSCNV";
-
-        action =
-            "uploadDSCNV";
-
-    }
-
-
+function downloadCatalogTemplate(type) {
+    if (typeof XLSX === "undefined") { alert("Không tải được thư viện Excel. Vui lòng tải lại trang."); return; }
+    let rows, fileName, sheetName;
     if (type === "Benhvien") {
-
-        inputId =
-            "fileBenhvien";
-
-        action =
-            "uploadBenhvien";
-
+        rows = [["DANH SÁCH CƠ SỞ KCB NHẬN ĐĂNG KÝ KCB BAN ĐẦU"],[],["STT","Tên Bệnh viện","Mã Bệnh viện","Cấp chuyên môn","Loại hình BV","Địa chỉ","Thời Gian KCB"]];
+        fileName = "Mau_upload_Benhvien.xlsx"; sheetName = "Benhvien";
+    } else {
+        rows = [["DANH SÁCH KHÁM CHỮA BỆNH BAN ĐẦU"],[],["STT","HỌ VÀ TÊN","SỐ BẢO HIỂM","NƠI ĐĂNG KÝ KCB CŨ"]];
+        fileName = "Mau_upload_DKCu.xlsx"; sheetName = "DKCu";
     }
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = type === "Benhvien" ? [{wch:8},{wch:42},{wch:16},{wch:20},{wch:18},{wch:48},{wch:55}] : [{wch:8},{wch:32},{wch:20},{wch:65}];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    XLSX.writeFile(wb, fileName);
+}
 
-
-    if (type === "DKCu") {
-
-        inputId =
-            "fileDKCu";
-
-        action =
-            "uploadDKCu";
-
+function validateUploadPreview(type, rows) {
+    if (type !== "Benhvien" && type !== "DKCu") return {valid: rows.length, errors: []};
+    const isBV = type === "Benhvien";
+    const expected = isBV ? ["stt","tên bệnh viện","mã bệnh viện","cấp chuyên môn","loại hình bv","địa chỉ","thời gian kcb"] : ["stt","họ và tên","số bảo hiểm","nơi đăng ký kcb cũ"];
+    if (!rows || rows.length < 4) return {valid:0, errors:["File cần có tiêu đề ở dòng 1, dòng 2 để trống, tiêu đề cột ở dòng 3 và dữ liệu từ dòng 4."]};
+    const header = (rows[2] || []).map(v => String(v == null ? "" : v).trim().toLowerCase());
+    const errors = [];
+    expected.forEach((v,i) => { if ((header[i] || "") !== v) errors.push("Sai tiêu đề cột " + String.fromCharCode(65+i) + ": cần '" + v + "'."); });
+    let valid = 0, errorRows = 0;
+    for (let i=3;i<rows.length;i++) {
+        const r = Array.isArray(rows[i]) ? rows[i] : [];
+        const vals = r.slice(0, expected.length).map(v => String(v == null ? "" : v).trim());
+        if (vals.every(v => !v)) continue;
+        const missing = isBV ? (!vals[1] ? "thiếu tên bệnh viện" : (!vals[2] ? "thiếu mã bệnh viện" : "")) : (!vals[1] ? "thiếu họ tên" : (!vals[2] ? "thiếu số bảo hiểm" : (!vals[3] ? "thiếu nơi KCB cũ" : "")));
+        if (missing) { errorRows++; errors.push("Dòng " + (i+1) + ": " + missing); } else valid++;
     }
+    if (errors.some(x => x.startsWith("Sai tiêu đề"))) errorRows++;
+    if (!valid) errors.push("Không có dòng dữ liệu hợp lệ.");
+    return {valid, errorRows, errors};
+}
 
-
-    const input =
-        document.getElementById(
-            inputId
-        );
-
-
-    if (
-        !input ||
-        !input.files ||
-        !input.files.length
-    ) {
-
-        alert(
-            "Vui lòng chọn file Excel!"
-        );
-
-        return;
-
-    }
-
-
-    const file =
-        input.files[0];
-
-
-    if (
-        !confirm(
-            "Upload file này sẽ THAY TOÀN BỘ " +
-            "dữ liệu sheet " +
-            type +
-            ".\n\n" +
-            "Bạn có chắc chắn?"
-        )
-    ) {
-
-        return;
-
-    }
-
-
+async function uploadExcel(type) {
+    const ids = {DSCNV:"fileDSCNV", Benhvien:"fileBenhvien", DKCu:"fileDKCu"};
+    const actions = {DSCNV:"uploadDSCNV", Benhvien:"uploadBenhvien", DKCu:"uploadDKCu"};
+    const input = document.getElementById(ids[type]);
+    if (!input || !input.files || !input.files.length) { alert("Vui lòng chọn file Excel!"); return; }
+    const file = input.files[0];
+    if (!/\.(xlsx|xls)$/i.test(file.name)) { alert("Chỉ chấp nhận file .xlsx hoặc .xls."); return; }
     try {
-
-        const buffer =
-            await file.arrayBuffer();
-
-
-        const workbook =
-            XLSX.read(
-                buffer,
-                {
-                    type: "array"
-                }
-            );
-
-
-        if (
-            !workbook.SheetNames.length
-        ) {
-
-            alert(
-                "File Excel không có sheet!"
-            );
-
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, {type:"array", cellDates:false});
+        if (!workbook.SheetNames.length) throw new Error("File Excel không có sheet.");
+        const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {header:1, defval:"", raw:false});
+        if (!rows.length) throw new Error("File Excel không có dữ liệu.");
+        const preview = validateUploadPreview(type, rows);
+        if (preview.errors.length) {
+            alert("KHÔNG THỂ UPLOAD – dữ liệu chưa hợp lệ\n\nSố dòng hợp lệ: " + preview.valid + "\nSố dòng lỗi: " + preview.errorRows + "\n\n" + preview.errors.slice(0,15).join("\n") + (preview.errors.length>15?"\n...":"") + "\n\nDanh sách cũ vẫn được giữ nguyên.");
             return;
-
         }
-
-
-        const firstSheet =
-            workbook.Sheets[
-                workbook.SheetNames[0]
-            ];
-
-
-        const rows =
-            XLSX.utils.sheet_to_json(
-                firstSheet,
-                {
-                    header: 1,
-                    defval: ""
-                }
+        if (type === "Benhvien" || type === "DKCu") {
+            const label = type === "Benhvien" ? "danh sách Bệnh viện" : "danh sách KCB cũ";
+            const ok = confirm(
+                "KIỂM TRA TRƯỚC KHI THAY THẾ\n\n" +
+                "File: " + file.name + "\n" +
+                "Danh mục: " + label + "\n" +
+                "Số dòng hợp lệ: " + preview.valid + "\n" +
+                "Số dòng lỗi: " + preview.errorRows + "\n\n" +
+                "Hệ thống sẽ sao lưu sheet hiện tại, sau đó THAY THẾ TOÀN BỘ dữ liệu bằng file này. " +
+                "Sheet DangKyMoi không bị thay đổi.\n\nBạn xác nhận tiếp tục?"
             );
+            if (!ok) return;
+        } else if (!confirm("Upload sẽ thay toàn bộ dữ liệu sheet " + type + ". Bạn có chắc chắn?")) return;
 
-
-        if (!rows.length) {
-
-            alert(
-                "File Excel không có dữ liệu!"
-            );
-
-            return;
-
-        }
-
-
-        // ----------------------------------------------------
-        // CẢNH BÁO RIÊNG CHO DKCU
-        // ----------------------------------------------------
-
-        if (type === "DKCu") {
-
-            alert(
-                "Lưu ý:\n\n" +
-                "DKCu hiện đang được hệ thống đọc " +
-                "từ dòng 4.\n\n" +
-                "File Excel upload cần giữ nguyên " +
-                "cấu trúc hiện tại của sheet DKCu."
-            );
-
-        }
-
-
-        // ----------------------------------------------------
-        // GỬI APPS SCRIPT
-        // ----------------------------------------------------
-
-        const res =
-            await postAdmin({
-
-                action:
-                    action,
-
-                rows:
-                    rows
-
-            });
-
-
-        if (!res.success) {
-
-            alert(
-                "❌ " +
-                (
-                    res.msg ||
-                    "Upload thất bại!"
-                )
-            );
-
-            return;
-
-        }
-
-
-        alert(
-            "✅ " +
-            res.msg
-        );
-
-
+        const res = await postAdmin({action:actions[type], rows:rows});
+        if (!res || !res.success) { alert("Upload thất bại: " + (res && res.msg ? res.msg : "Không nhận được xác nhận từ máy chủ.")); return; }
+        alert("CẬP NHẬT THÀNH CÔNG\n\n" + res.msg);
         input.value = "";
-
-
         await reloadAdmin();
-
-
     } catch (err) {
-
         console.error(err);
-
-        alert(
-            "Không đọc được file Excel hoặc " +
-            "không thể upload!"
-        );
-
+        alert("Không thể đọc hoặc upload file: " + (err && err.message ? err.message : err) + "\nDanh sách cũ chưa bị thay thế nếu máy chủ chưa xác nhận.");
     }
-
 }
 
 

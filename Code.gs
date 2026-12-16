@@ -585,10 +585,10 @@ function doPost(e) {
 
     if (data.action === "uploadDSCNV") {
 
-      return uploadSheet(
+      return resJson(uploadSheet(
         "DSCNV",
         data.rows
-      );
+      ));
 
     }
 
@@ -599,10 +599,10 @@ function doPost(e) {
 
     if (data.action === "uploadBenhvien") {
 
-      return uploadSheet(
+      return resJson(uploadSheet(
         "Benhvien",
         data.rows
-      );
+      ));
 
     }
 
@@ -613,10 +613,10 @@ function doPost(e) {
 
     if (data.action === "uploadDKCu") {
 
-      return uploadSheet(
+      return resJson(uploadSheet(
         "DKCu",
         data.rows
-      );
+      ));
 
     }
 
@@ -1280,158 +1280,53 @@ function deleteAllDangKy() {
 // UPLOAD / THAY TOÀN BỘ SHEET
 // ============================================================
 
+function validateCatalogRows_(sheetName, rows) {
+  if (!Array.isArray(rows) || rows.length < 4) return {success:false,msg:"File phải có 3 dòng đầu theo mẫu và ít nhất 1 dòng dữ liệu từ dòng 4."};
+  const isBV = sheetName === "Benhvien", requiredCols = isBV ? 7 : 4;
+  const header = (rows[2] || []).map(v => String(v == null ? "" : v).trim().toLowerCase());
+  const expected = isBV ? ["stt","tên bệnh viện","mã bệnh viện","cấp chuyên môn","loại hình bv","địa chỉ","thời gian kcb"] : ["stt","họ và tên","số bảo hiểm","nơi đăng ký kcb cũ"];
+  for (let i=0;i<expected.length;i++) if ((header[i]||"") !== expected[i]) return {success:false,msg:"Sai cấu trúc mẫu tại cột "+String.fromCharCode(65+i)+". Mong đợi: '"+expected[i]+"'. Hãy tải file mẫu từ Dashboard."};
+  let valid=0, blank=0; const errors=[];
+  for (let i=3;i<rows.length;i++) {
+    const row=Array.isArray(rows[i])?rows[i]:[]; const v=row.slice(0,requiredCols).map(x=>String(x==null?"":x).trim());
+    if(v.every(x=>!x)){blank++;continue;}
+    const missing=isBV?(!v[1]?"Thiếu tên bệnh viện":(!v[2]?"Thiếu mã bệnh viện":"")):(!v[1]?"Thiếu họ tên":(!v[2]?"Thiếu số bảo hiểm":(!v[3]?"Thiếu nơi KCB cũ":"")));
+    if(missing) errors.push("Dòng "+(i+1)+": "+missing); else valid++;
+  }
+  if(!valid) return {success:false,msg:"Không có dòng dữ liệu hợp lệ từ dòng 4 trở đi."};
+  if(errors.length) return {success:false,msg:"Có "+errors.length+" dòng lỗi. Không ghi dữ liệu để tránh mất danh sách cũ. "+errors.slice(0,10).join("; ")+(errors.length>10?"; ...":"")};
+  return {success:true,validRows:valid,blankRows:blank};
+}
+
 function uploadSheet(sheetName, rows) {
-
-  const ss =
-    getSpreadsheet_();
-
-  if (
-    !rows ||
-    !Array.isArray(rows) ||
-    rows.length === 0
-  ) {
-
-    return {
-
-      success: false,
-
-      msg:
-        "File Excel không có dữ liệu."
-
-    };
-
-  }
-
-
-  // Giới hạn an toàn
-  if (rows.length > 20000) {
-
-    return {
-
-      success: false,
-
-      msg:
-        "File quá lớn. Tối đa 20.000 dòng."
-
-    };
-
-  }
-
-
-  let sheet =
-    ss.getSheetByName(sheetName);
-
-
-  if (!sheet) {
-
-    sheet =
-      ss.insertSheet(sheetName);
-
-  }
-
-
-  // Xóa toàn bộ nội dung cũ
-  sheet.clearContents();
-
-
-  const numRows =
-    rows.length;
-
-
-  let numCols = 0;
-
-  rows.forEach(function(row) {
-
-    if (
-      Array.isArray(row) &&
-      row.length > numCols
-    ) {
-
-      numCols = row.length;
-
+  const ss=getSpreadsheet_();
+  if(!Array.isArray(rows)||!rows.length) return {success:false,msg:"File Excel không có dữ liệu."};
+  if(rows.length>20003) return {success:false,msg:"File quá lớn. Tối đa 20.000 dòng dữ liệu."};
+  const isCatalog=sheetName==="Benhvien"||sheetName==="DKCu";
+  const validation=isCatalog?validateCatalogRows_(sheetName,rows):null;
+  if(validation&&!validation.success) return validation;
+  const lock=LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    let sheet=ss.getSheetByName(sheetName); if(!sheet) sheet=ss.insertSheet(sheetName);
+    let backupName="";
+    if(isCatalog&&sheet.getLastRow()>0){
+      const stamp=Utilities.formatDate(new Date(),TZ,"yyyyMMdd_HHmmss"); backupName=(sheetName+"_Backup_"+stamp).substring(0,99); let n=1;
+      while(ss.getSheetByName(backupName)) backupName=(sheetName+"_Backup_"+stamp+"_"+n++).substring(0,99);
+      sheet.copyTo(ss).setName(backupName);
     }
-
-  });
-
-
-  if (numCols === 0) {
-
-    return {
-
-      success: false,
-
-      msg:
-        "Không tìm thấy cột dữ liệu."
-
-    };
-
-  }
-
-
-  // Đảm bảo đủ cột
-  if (sheet.getMaxColumns() < numCols) {
-
-    sheet.insertColumnsAfter(
-      sheet.getMaxColumns(),
-      numCols -
-      sheet.getMaxColumns()
-    );
-
-  }
-
-
-  // Chuẩn hóa số cột
-  const normalizedRows =
-    rows.map(function(row) {
-
-      const result =
-        new Array(numCols)
-          .fill("");
-
-      for (
-        let i = 0;
-        i < row.length && i < numCols;
-        i++
-      ) {
-
-        result[i] =
-          row[i];
-
-      }
-
-      return result;
-
-    });
-
-
-  sheet
-    .getRange(
-      1,
-      1,
-      numRows,
-      numCols
-    )
-    .setValues(
-      normalizedRows
-    );
-
-
-  return {
-
-    success: true,
-
-    msg:
-      "Đã cập nhật sheet " +
-      sheetName +
-      " (" +
-      numRows +
-      " dòng)."
-
-  };
-
+    const numCols=rows.reduce((m,r)=>Math.max(m,Array.isArray(r)?r.length:0),0);
+    if(!numCols) return {success:false,msg:"Không tìm thấy cột dữ liệu."};
+    const normalized=rows.map(r=>{const a=new Array(numCols).fill("");if(Array.isArray(r))for(let i=0;i<Math.min(r.length,numCols);i++)a[i]=r[i]==null?"":r[i];return a;});
+    sheet.clearContents();
+    if(sheet.getMaxColumns()<numCols) sheet.insertColumnsAfter(sheet.getMaxColumns(),numCols-sheet.getMaxColumns());
+    if(sheet.getMaxRows()<normalized.length) sheet.insertRowsAfter(sheet.getMaxRows(),normalized.length-sheet.getMaxRows());
+    sheet.getRange(1,1,normalized.length,numCols).setValues(normalized); SpreadsheetApp.flush();
+    return {success:true,msg:"Đã thay thế toàn bộ dữ liệu sheet "+sheetName+" ("+(validation?validation.validRows:rows.length)+" dòng dữ liệu)."+(backupName?" Đã sao lưu dữ liệu cũ tại sheet "+backupName+".":""),backupSheet:backupName};
+  } finally {lock.releaseLock();}
 }
 
 
+// ============================================================
 // ============================================================
 // JSON RESPONSE
 // ============================================================
