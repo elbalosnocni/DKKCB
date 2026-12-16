@@ -1212,122 +1212,98 @@ async function deleteAllDangKy() {
 // ============================================================
 
 function downloadExcel() {
+    try {
+        // Kiểm tra thư viện SheetJS đã tải thành công hay chưa.
+        if (typeof XLSX === "undefined" || !XLSX.utils) {
+            throw new Error("Không tải được thư viện xuất Excel (XLSX). Hãy kiểm tra kết nối mạng/CDN rồi tải lại trang quản trị.");
+        }
 
-    const list =
-        adminData.list || [];
+        const list = Array.isArray(adminData && adminData.list)
+            ? adminData.list
+            : [];
 
+        if (!list.length) {
+            alert("Danh sách đăng ký đang trống hoặc chưa được tải. Vui lòng đăng nhập lại và kiểm tra mục Đăng ký.");
+            return;
+        }
 
-    if (!list.length) {
+        const headers = [
+            "STT", "Thời gian", "Mã NV", "Họ tên", "Bộ phận",
+            "Chức vụ", "KCB cũ", "Bệnh viện mới", "Mã BV mới", "CCCD"
+        ];
 
-        alert(
-            "Không có dữ liệu để xuất Excel!"
-        );
+        const rows = list.map((item, index) => ({
+            "STT": index + 1,
+            "Thời gian": item.tg || "",
+            "Mã NV": item.manv || "",
+            "Họ tên": item.hoten || "",
+            "Bộ phận": item.bophan || "",
+            "Chức vụ": item.chucvu || "",
+            "KCB cũ": item.kcbcu || "",
+            "Bệnh viện mới": item.bvmoi || "",
+            "Mã BV mới": item.mabv || "",
+            "CCCD": item.cccd ? String(item.cccd).replace(/^'/, "") : ""
+        }));
 
-        return;
+        const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
+        ws["!cols"] = [
+            { wch: 6 }, { wch: 22 }, { wch: 15 }, { wch: 30 },
+            { wch: 25 }, { wch: 25 }, { wch: 45 }, { wch: 45 },
+            { wch: 15 }, { wch: 16 }
+        ];
 
-    }
+        // Giữ mã nhân viên/CCCD ở dạng chuỗi để không mất số 0 đầu.
+        rows.forEach((row, index) => {
+            const excelRow = index + 2;
+            ["C", "J"].forEach(col => {
+                const cell = ws[col + excelRow];
+                if (cell && cell.v !== "") {
+                    cell.t = "s";
+                    cell.v = String(cell.v);
+                }
+            });
+        });
 
+        ws["!autofilter"] = { ref: ws["!ref"] };
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "DangKyMoi");
 
-    const rows =
-        list.map(
-            function(item, index) {
+        const now = new Date();
+        const filename = "DanhSachDangKyMoi_" +
+            now.getFullYear() + "_" +
+            String(now.getMonth() + 1).padStart(2, "0") + "_" +
+            String(now.getDate()).padStart(2, "0") + ".xlsx";
 
-                return {
+        // Ưu tiên API tải file chuẩn; dự phòng Blob cho trình duyệt hạn chế writeFile.
+        try {
+            XLSX.writeFile(wb, filename);
+        } catch (writeError) {
+            const output = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+            const blob = new Blob([output], {
+                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            });
 
-                    "STT":
-                        index + 1,
-
-                    "Thời gian":
-                        item.tg || "",
-
-                    "Mã NV":
-                        item.manv || "",
-
-                    "Họ tên":
-                        item.hoten || "",
-
-                    "Bộ phận":
-                        item.bophan || "",
-
-                    "Chức vụ":
-                        item.chucvu || "",
-
-                    "KCB cũ":
-                        item.kcbcu || "",
-
-                    "Bệnh viện mới":
-                        item.bvmoi || "",
-
-                    "Mã BV mới":
-                        item.mabv || "",
-
-                    "CCCD":
-                        item.cccd || ""
-
-                };
-
+            if (window.navigator && window.navigator.msSaveOrOpenBlob) {
+                window.navigator.msSaveOrOpenBlob(blob, filename);
+            } else {
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = filename;
+                link.style.display = "none";
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
             }
-        );
+        }
 
-
-    const ws =
-        XLSX.utils.json_to_sheet(
-            rows
-        );
-
-
-    ws["!cols"] = [
-
-        { wch: 6 },
-        { wch: 22 },
-        { wch: 15 },
-        { wch: 30 },
-        { wch: 25 },
-        { wch: 25 },
-        { wch: 45 },
-        { wch: 45 },
-        { wch: 15 },
-        { wch: 16 }
-
-    ];
-
-
-    const wb =
-        XLSX.utils.book_new();
-
-
-    XLSX.utils.book_append_sheet(
-        wb,
-        ws,
-        "DangKyMoi"
-    );
-
-
-    const now =
-        new Date();
-
-
-    const filename =
-        "DanhSachDangKyMoi_" +
-        now.getFullYear() +
-        "_" +
-        String(
-            now.getMonth() + 1
-        ).padStart(2, "0") +
-        "_" +
-        String(
-            now.getDate()
-        ).padStart(2, "0") +
-        ".xlsx";
-
-
-    XLSX.writeFile(
-        wb,
-        filename
-    );
-
+        console.info("Đã tạo file Excel với", list.length, "đăng ký.");
+    } catch (err) {
+        console.error("Lỗi xuất Excel:", err);
+        alert("Xuất Excel thất bại: " + (err && err.message ? err.message : err));
+    }
 }
-
 
 // ============================================================
 // UPLOAD EXCEL
