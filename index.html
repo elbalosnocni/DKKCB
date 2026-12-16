@@ -11,6 +11,7 @@
   <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   
   <style>
     body { background-color: #f0f2f5; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
@@ -205,7 +206,12 @@
         </div>
       </div>
       
-      <h6 class="fw-bold mb-2">Danh sách nhân viên đã Đăng ký (<span id="totalReg">0</span>)</h6>
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <h6 class="fw-bold mb-0">Danh sách nhân viên đã Đăng ký (<span id="totalReg">0</span>)</h6>
+        <button type="button" id="btnExportExcel" class="btn btn-success btn-sm fw-bold" onclick="downloadRegistrationExcel()">
+          <i class="fas fa-file-excel me-1"></i> ⬇️ Lưu Excel danh sách đăng ký
+        </button>
+      </div>
       <div class="table-responsive" style="max-height: 350px;">
         <table class="table table-sm table-striped table-bordered small text-nowrap">
           <thead class="table-dark sticky-top">
@@ -272,7 +278,45 @@
   const API_URL = "https://script.google.com/macros/s/AKfycbxMcHKUTF-I3rIpP467oipiTX2VUoFrDQZi-Y_XDKyFg-N8T_k9ir_AGT8iMcndlab7aA/exec"; 
 
   let db = { benhvien: [] };
+  // Lưu dữ liệu đăng ký nhận từ adminLogin để xuất Excel
+  let registeredList = [];
   let selectedNV = null;
+
+  function downloadRegistrationExcel() {
+    try {
+      if (typeof XLSX === "undefined" || !XLSX.utils) {
+        throw new Error("Không tải được thư viện Excel. Vui lòng kiểm tra Internet rồi tải lại trang.");
+      }
+      if (!registeredList.length) {
+        alert("Danh sách đăng ký đang trống hoặc chưa tải xong.");
+        return;
+      }
+      const rows = registeredList.map((item, index) => ({
+        "STT": index + 1,
+        "Thời gian đăng ký": item.tg || "",
+        "Mã nhân viên": item.manv || "",
+        "Họ và tên": item.hoten || "",
+        "Bộ phận": item.bophan || "",
+        "Chức vụ": item.chucvu || "",
+        "Nơi KCB cũ": item.kcbcu || "",
+        "Bệnh viện mới": item.bvmoi || "",
+        "Mã bệnh viện": item.mabv || ""
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws["!cols"] = [
+        {wch:6},{wch:22},{wch:16},{wch:28},{wch:28},
+        {wch:22},{wch:32},{wch:36},{wch:16}
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "DanhSachDangKy");
+      const d = new Date();
+      const stamp = d.getFullYear() + String(d.getMonth()+1).padStart(2,"0") + String(d.getDate()).padStart(2,"0");
+      XLSX.writeFile(wb, "Danh_sach_dang_ky_KCB_" + stamp + ".xlsx");
+    } catch (err) {
+      console.error("Lỗi xuất Excel:", err);
+      alert("Không xuất được Excel: " + (err && err.message ? err.message : err));
+    }
+  }
   let selectedBV = null;
 
   function removeVietnameseTones(str) {
@@ -514,14 +558,15 @@
            $("#inputNewDate").val(dFormated.toISOString().slice(0,16));
         }
 
-        $("#totalReg").text(res.list.length);
+        registeredList = Array.isArray(res.list) ? res.list : [];
+        $("#totalReg").text(registeredList.length);
         
         // 1. ĐỔ DỮ LIỆU BẢNG CHI TIẾT ĐĂNG KÝ
         let html = "";
-        if(res.list.length === 0) {
+        if(registeredList.length === 0) {
           html = '<tr><td colspan="5" class="text-center">Chưa có ai đăng ký</td></tr>';
         } else {
-          res.list.forEach(item => {
+          registeredList.forEach(item => {
             html += `<tr>
               <td>${item.tg}</td>
               <td>${item.manv}</td>

@@ -69,17 +69,6 @@ body {
 <body>
 
 <div id="adminPanel" style="display:none;">
-
-<!-- Nút xuất Excel nổi: luôn hiển thị sau khi đăng nhập quản trị -->
-<button
-  type="button"
-  id="btnExportExcelFloat"
-  class="btn btn-success shadow"
-  onclick="downloadExcel()"
-  style="position:fixed;right:20px;bottom:20px;z-index:2000;border-radius:28px;padding:12px 20px;font-weight:700;"
->
-  ⬇️ Lưu Excel danh sách đăng ký
-</button>
   
 <div class="container-fluid">
 
@@ -1223,98 +1212,122 @@ async function deleteAllDangKy() {
 // ============================================================
 
 function downloadExcel() {
-    try {
-        // Kiểm tra thư viện SheetJS đã tải thành công hay chưa.
-        if (typeof XLSX === "undefined" || !XLSX.utils) {
-            throw new Error("Không tải được thư viện xuất Excel (XLSX). Hãy kiểm tra kết nối mạng/CDN rồi tải lại trang quản trị.");
-        }
 
-        const list = Array.isArray(adminData && adminData.list)
-            ? adminData.list
-            : [];
+    const list =
+        adminData.list || [];
 
-        if (!list.length) {
-            alert("Danh sách đăng ký đang trống hoặc chưa được tải. Vui lòng đăng nhập lại và kiểm tra mục Đăng ký.");
-            return;
-        }
 
-        const headers = [
-            "STT", "Thời gian", "Mã NV", "Họ tên", "Bộ phận",
-            "Chức vụ", "KCB cũ", "Bệnh viện mới", "Mã BV mới", "CCCD"
-        ];
+    if (!list.length) {
 
-        const rows = list.map((item, index) => ({
-            "STT": index + 1,
-            "Thời gian": item.tg || "",
-            "Mã NV": item.manv || "",
-            "Họ tên": item.hoten || "",
-            "Bộ phận": item.bophan || "",
-            "Chức vụ": item.chucvu || "",
-            "KCB cũ": item.kcbcu || "",
-            "Bệnh viện mới": item.bvmoi || "",
-            "Mã BV mới": item.mabv || "",
-            "CCCD": item.cccd ? String(item.cccd).replace(/^'/, "") : ""
-        }));
+        alert(
+            "Không có dữ liệu để xuất Excel!"
+        );
 
-        const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
-        ws["!cols"] = [
-            { wch: 6 }, { wch: 22 }, { wch: 15 }, { wch: 30 },
-            { wch: 25 }, { wch: 25 }, { wch: 45 }, { wch: 45 },
-            { wch: 15 }, { wch: 16 }
-        ];
+        return;
 
-        // Giữ mã nhân viên/CCCD ở dạng chuỗi để không mất số 0 đầu.
-        rows.forEach((row, index) => {
-            const excelRow = index + 2;
-            ["C", "J"].forEach(col => {
-                const cell = ws[col + excelRow];
-                if (cell && cell.v !== "") {
-                    cell.t = "s";
-                    cell.v = String(cell.v);
-                }
-            });
-        });
-
-        ws["!autofilter"] = { ref: ws["!ref"] };
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, "DangKyMoi");
-
-        const now = new Date();
-        const filename = "DanhSachDangKyMoi_" +
-            now.getFullYear() + "_" +
-            String(now.getMonth() + 1).padStart(2, "0") + "_" +
-            String(now.getDate()).padStart(2, "0") + ".xlsx";
-
-        // Ưu tiên API tải file chuẩn; dự phòng Blob cho trình duyệt hạn chế writeFile.
-        try {
-            XLSX.writeFile(wb, filename);
-        } catch (writeError) {
-            const output = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-            const blob = new Blob([output], {
-                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            });
-
-            if (window.navigator && window.navigator.msSaveOrOpenBlob) {
-                window.navigator.msSaveOrOpenBlob(blob, filename);
-            } else {
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = filename;
-                link.style.display = "none";
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }
-        }
-
-        console.info("Đã tạo file Excel với", list.length, "đăng ký.");
-    } catch (err) {
-        console.error("Lỗi xuất Excel:", err);
-        alert("Xuất Excel thất bại: " + (err && err.message ? err.message : err));
     }
+
+
+    const rows =
+        list.map(
+            function(item, index) {
+
+                return {
+
+                    "STT":
+                        index + 1,
+
+                    "Thời gian":
+                        item.tg || "",
+
+                    "Mã NV":
+                        item.manv || "",
+
+                    "Họ tên":
+                        item.hoten || "",
+
+                    "Bộ phận":
+                        item.bophan || "",
+
+                    "Chức vụ":
+                        item.chucvu || "",
+
+                    "KCB cũ":
+                        item.kcbcu || "",
+
+                    "Bệnh viện mới":
+                        item.bvmoi || "",
+
+                    "Mã BV mới":
+                        item.mabv || "",
+
+                    "CCCD":
+                        item.cccd || ""
+
+                };
+
+            }
+        );
+
+
+    const ws =
+        XLSX.utils.json_to_sheet(
+            rows
+        );
+
+
+    ws["!cols"] = [
+
+        { wch: 6 },
+        { wch: 22 },
+        { wch: 15 },
+        { wch: 30 },
+        { wch: 25 },
+        { wch: 25 },
+        { wch: 45 },
+        { wch: 45 },
+        { wch: 15 },
+        { wch: 16 }
+
+    ];
+
+
+    const wb =
+        XLSX.utils.book_new();
+
+
+    XLSX.utils.book_append_sheet(
+        wb,
+        ws,
+        "DangKyMoi"
+    );
+
+
+    const now =
+        new Date();
+
+
+    const filename =
+        "DanhSachDangKyMoi_" +
+        now.getFullYear() +
+        "_" +
+        String(
+            now.getMonth() + 1
+        ).padStart(2, "0") +
+        "_" +
+        String(
+            now.getDate()
+        ).padStart(2, "0") +
+        ".xlsx";
+
+
+    XLSX.writeFile(
+        wb,
+        filename
+    );
+
 }
+
 
 // ============================================================
 // UPLOAD EXCEL
