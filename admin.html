@@ -405,6 +405,23 @@ Upload DKCu
 
 </div>
 
+<!-- TIM KIEM DANH SACH DANG KY -->
+<div class="row g-2 align-items-center mb-3">
+  <div class="col-md-8">
+    <input
+      type="search"
+      id="searchRegistered"
+      class="form-control"
+      placeholder="🔎 Tìm theo mã NV, họ tên, bộ phận, KCB cũ, bệnh viện mới..."
+      oninput="filterRegisteredList()"
+      autocomplete="off"
+    >
+  </div>
+  <div class="col-md-4 d-flex align-items-center justify-content-md-end gap-2">
+    <span class="text-muted small" id="registeredSearchInfo">0 kết quả</span>
+    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="clearRegisteredSearch()">Xóa tìm kiếm</button>
+  </div>
+</div>
 
 <div
   class="table-responsive"
@@ -926,90 +943,88 @@ function renderAdmin(res) {
 
 function renderRegistered(list) {
 
-    const tbody =
-        document.getElementById(
-            "tableBodyAdmin"
-        );
+    adminData.list = Array.isArray(list) ? list : [];
+    filterRegisteredList();
 
+}
 
-    if (!list.length) {
+// Chuẩn hóa chữ để tìm kiếm không phân biệt dấu tiếng Việt
+function normalizeSearchText(value) {
+    return String(value == null ? "" : value)
+        .toLocaleLowerCase("vi")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .trim();
+}
 
-        tbody.innerHTML =
-            '<tr>' +
-            '<td colspan="9" ' +
-            'class="text-center text-muted">' +
-            'Chưa có ai đăng ký' +
-            '</td>' +
-            '</tr>';
+function filterRegisteredList() {
 
-        return;
+    const keyword = normalizeSearchText(
+        document.getElementById("searchRegistered")?.value || ""
+    );
 
+    const source = Array.isArray(adminData.list) ? adminData.list : [];
+    const filtered = source.filter(function(item) {
+        const searchable = [
+            item.tg, item.manv, item.hoten, item.bophan,
+            item.chucvu, item.kcbcu, item.bvmoi, item.mabv
+        ].map(normalizeSearchText).join(" ");
+        return !keyword || searchable.includes(keyword);
+    });
+
+    renderRegisteredRows(filtered, source.length);
+}
+
+function clearRegisteredSearch() {
+    const input = document.getElementById("searchRegistered");
+    if (input) input.value = "";
+    filterRegisteredList();
+}
+
+function renderRegisteredRows(list, total) {
+
+    const tbody = document.getElementById("tableBodyAdmin");
+    const info = document.getElementById("registeredSearchInfo");
+    if (!tbody) return;
+
+    if (info) {
+        info.textContent = list.length === total
+            ? `${total} nhân viên`
+            : `${list.length}/${total} kết quả`;
     }
 
+    if (!list.length) {
+        const hasSearch = Boolean(document.getElementById("searchRegistered")?.value.trim());
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">' +
+            (hasSearch ? 'Không tìm thấy nhân viên phù hợp' : 'Chưa có ai đăng ký') +
+            '</td></tr>';
+        return;
+    }
 
     tbody.innerHTML = "";
 
-
-    list.forEach(
-        function(item, index) {
-
-            const tr =
-                document.createElement("tr");
-
-
-            tr.innerHTML = `
-
-                <td>
-                    ${index + 1}
-                </td>
-
-                <td>
-                    ${escapeHtml(item.tg)}
-                </td>
-
-                <td>
-                    ${escapeHtml(item.manv)}
-                </td>
-
-                <td class="fw-bold">
-                    ${escapeHtml(item.hoten)}
-                </td>
-
-                <td>
-                    ${escapeHtml(item.bophan)}
-                </td>
-
-                <td>
-                    ${escapeHtml(item.kcbcu)}
-                </td>
-
-                <td>
-                    ${escapeHtml(item.bvmoi)}
-                </td>
-
-                <td>
-                    ${escapeHtml(item.mabv)}
-                </td>
-
-                <td>
-
-                    <button
-                        class="btn btn-sm btn-outline-danger"
-                        onclick="deleteOneDangKy(${item.rowNumber})"
-                    >
-                        🗑️ Xóa
-                    </button>
-
-                </td>
-
-            `;
-
-
-            tbody.appendChild(tr);
-
-        }
-    );
-
+    list.forEach(function(item, index) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td>${index + 1}</td>
+            <td>${escapeHtml(item.tg)}</td>
+            <td>${escapeHtml(item.manv)}</td>
+            <td class="fw-bold">${escapeHtml(item.hoten)}</td>
+            <td>${escapeHtml(item.bophan)}</td>
+            <td>${escapeHtml(item.kcbcu)}</td>
+            <td>${escapeHtml(item.bvmoi)}</td>
+            <td>${escapeHtml(item.mabv)}</td>
+            <td>
+                <button type="button" class="btn btn-sm btn-outline-danger"
+                    onclick="deleteOneDangKy(${Number(item.rowNumber)})"
+                    title="Xóa đăng ký của ${escapeHtml(item.hoten)}">
+                    🗑️ Xóa đăng ký
+                </button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
 }
 
 
@@ -1072,9 +1087,17 @@ function renderReport(id, list) {
 
 async function deleteOneDangKy(rowNumber) {
 
+    const selected = (adminData.list || []).find(function(item) {
+        return Number(item.rowNumber) === Number(rowNumber);
+    });
+    const description = selected
+        ? `\n\nNhân viên: ${selected.hoten || ""}\nMã NV: ${selected.manv || ""}`
+        : "";
+
     if (
         !confirm(
-            "Bạn chắc chắn muốn xóa đăng ký này?"
+            "Bạn chắc chắn muốn xóa đăng ký này?" + description +
+            "\n\nThao tác này không thể hoàn tác."
         )
     ) {
         return;
