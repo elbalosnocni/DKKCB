@@ -129,6 +129,12 @@
             <p class="mb-1"><strong>Mã số NV:</strong> <span id="lblMaNV" class="text-primary fw-bold"></span></p>
             <p class="mb-1"><strong>Bộ phận:</strong> <span id="lblBoPhan"></span> | <strong>Chức vụ:</strong> <span id="lblChucVu"></span></p>
             <p class="mb-0 text-danger"><strong>Nơi KCB Hiện Tại:</strong> <span id="lblKCBCu"></span></p>
+            <div id="boxDaDangKy" class="alert alert-info mt-3 mb-0 py-2" style="display:none;">
+              <strong>✓ Nhân viên đã đăng ký trước đó.</strong>
+              <div class="small mt-1">Bệnh viện đã đăng ký: <b id="lblBVDaDangKy"></b></div>
+              <div class="small">Thời gian đăng ký: <span id="lblTGDaDangKy"></span></div>
+              <div class="small">Bạn vẫn có thể xem lại thông tin này; hệ thống không cho đăng ký lần thứ hai.</div>
+            </div>
           </div>
         </div>
 
@@ -344,6 +350,7 @@
           }
       
           db = data;
+          registrationOpen = data.registrationOpen !== false;
       
           $("#loading").hide();
       
@@ -433,8 +440,8 @@
     });
     $("#inputCCCD").off("input").on("input", function() {
       this.value = this.value.replace(/\D/g, "").slice(0, 12);
-      selectedNV = null; selectedBV = null;
-      $("#boxNV,#boxBV").hide(); checkValid();
+      selectedNV = null; selectedBV = null; alreadyRegistered = false;
+      $("#boxNV,#boxBV,#boxDaDangKy").hide(); checkValid();
     });
     $("#btnLookupCCCD").off("click").on("click", async function() {
       const cccd = $("#inputCCCD").val().trim();
@@ -442,13 +449,23 @@
       const btn = $(this); btn.prop("disabled", true).text("Đang tra cứu...");
       try {
         const res = await apiPost({action:"lookupByCCCD", cccd:cccd});
-        if (!res.success) { selectedNV=null; $("#boxNV").hide(); checkValid(); alert(res.msg || "Không tìm thấy nhân viên."); return; }
-        selectedNV = {...res.employee, cccd:cccd, kcbcu:res.kcbcu};
+        if (!res.success) { selectedNV=null; alreadyRegistered=false; $("#boxNV,#boxDaDangKy").hide(); checkValid(); alert(res.msg || "Không tìm thấy nhân viên."); return; }
+        alreadyRegistered = !!res.alreadyRegistered;
+        selectedNV = {...res.employee, cccd:cccd, kcbcu:res.kcbcu, registration:res.registration || null};
         $("#lblHoten").text(selectedNV.hoten);
         $("#lblMaNV").text(selectedNV.manv);
         $("#lblBoPhan").text(selectedNV.bophan);
         $("#lblChucVu").text(selectedNV.chucvu);
         $("#lblKCBCu").text(selectedNV.kcbcu);
+        if (alreadyRegistered && res.registration) {
+          $("#lblBVDaDangKy").text(res.registration.bvmoi || "Không có dữ liệu");
+          $("#lblTGDaDangKy").text(res.registration.tg || "");
+          $("#boxDaDangKy").show();
+          $("#btnSubmit").prop("disabled", true).text("ĐÃ ĐĂNG KÝ – CHỈ XEM THÔNG TIN").removeClass("btn-primary").addClass("btn-secondary");
+        } else {
+          $("#boxDaDangKy").hide();
+          $("#btnSubmit").text(registrationOpen ? "Xác Nhận Đăng Ký" : "ĐÃ HẾT HẠN ĐĂNG KÝ").toggleClass("btn-primary", registrationOpen).toggleClass("btn-secondary", !registrationOpen);
+        }
         $("#boxNV").slideDown(); checkValid();
       } catch(err) { alert(err.message || "Lỗi tra cứu."); }
       finally { btn.prop("disabled", false).text("Tra cứu"); }
@@ -469,8 +486,11 @@
   }
 
   function checkValid() {
-    if (selectedNV && selectedBV) $("#btnSubmit").removeAttr("disabled");
-    else $("#btnSubmit").attr("disabled", "disabled");
+    const canRegister = !!(selectedNV && selectedBV && !alreadyRegistered && registrationOpen);
+    $("#btnSubmit").prop("disabled", !canRegister);
+    if (alreadyRegistered) $("#btnSubmit").text("ĐÃ ĐĂNG KÝ – CHỈ XEM THÔNG TIN");
+    else if (!registrationOpen) $("#btnSubmit").text("ĐÃ HẾT HẠN ĐĂNG KÝ");
+    else $("#btnSubmit").text("Xác Nhận Đăng Ký");
   }
   
   function saveCertificate(maNV) {
@@ -547,6 +567,8 @@
       btn.text("Đăng nhập").removeAttr("disabled");
       
       if(res.success) {
+        ADMIN_USER = u;
+        ADMIN_PASS = p;
         $('#loginModal').modal('hide');
         $("#mainContainer").hide();
         $("#boxHetHan").hide();
@@ -627,17 +649,29 @@
     let d = new Date(newDateVal);
     let formattedDate = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2) + " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":00";
 
-    fetch(API_URL, {
-      method: "POST",
-      mode: "no-cors",
-      body: JSON.stringify({ action: "updateThoiHan", newDate: formattedDate })
+    apiPost({
+      action: "updateThoiHan",
+      newDate: formattedDate,
+      u: ADMIN_USER,
+      p: ADMIN_PASS
     })
-    .then(() => {
-      alert("✅ Cập nhật thời hạn khóa trang thành công!");
-      btn.text("Cập nhật").removeAttr("disabled");
+    .then((res) => {
+      if (!res || !res.success) throw new Error((res && res.msg) || "Máy chủ không xác nhận đã lưu thời hạn.");
+      // Đọc lại cấu hình từ máy chủ để xác nhận giá trị thực sự đã được ghi.
+      return fetch(API_URL).then(r => r.json()).then(config => {
+        if (!config || !config.thoiHan) throw new Error("Đã gửi cập nhật nhưng không đọc lại được thời hạn từ máy chủ.");
+        const saved = new Date(String(config.thoiHan).replace(" ", "T"));
+        const expected = new Date(newDateVal);
+        if (isNaN(saved.getTime()) || Math.abs(saved.getTime() - expected.getTime()) > 60000) {
+          throw new Error("Thời hạn đọc lại không trùng với giá trị vừa chọn. Vui lòng kiểm tra sheet Config.");
+        }
+        alert("✅ Đã lưu thời hạn đăng ký: " + saved.toLocaleString("vi-VN"));
+      });
     })
-    .catch(() => {
-      alert("Lỗi lưu dữ liệu!");
+    .catch((err) => {
+      alert("❌ Không cập nhật được thời hạn: " + (err.message || "Lỗi không xác định"));
+    })
+    .finally(() => {
       btn.text("Cập nhật").removeAttr("disabled");
     });
   });

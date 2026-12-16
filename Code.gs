@@ -89,14 +89,34 @@ function lookupEmployeeByCCCD_(cccd) {
   }
   if (matches.length !== 1) return {success:false,msg:matches.length ? "CCCD bị trùng trong DSCNV. Vui lòng liên hệ nhân sự." : "Không tìm thấy nhân viên có CCCD này."};
   const nv = matches[0];
+  // Nếu đã đăng ký: vẫn trả thông tin nhân viên và phiếu đăng ký cũ.
+  // Việc khóa chỉ áp dụng cho thao tác đăng ký mới, không khóa tra cứu.
+  let existingRegistration = null;
   const dk = ss.getSheetByName("DangKyMoi");
   if (dk && dk.getLastRow()>1) {
     const rows=dk.getRange(2,1,dk.getLastRow()-1,Math.max(9,dk.getLastColumn())).getDisplayValues();
-    if (rows.some(r => String(r[2]||"").trim().toUpperCase()===String(nv.manv).trim().toUpperCase() || digitsOnly_(r[8])===id)) return {success:false,alreadyRegistered:true,msg:"Nhân viên này đã đăng ký trước đó."};
+    const found = rows.find(r =>
+      String(r[2]||"").trim().toUpperCase()===String(nv.manv).trim().toUpperCase() ||
+      digitsOnly_(r[8])===id
+    );
+    if (found) {
+      existingRegistration = {
+        tg: found[0] || "", hoten: found[1] || nv.hoten,
+        manv: found[2] || nv.manv, bophan: found[3] || nv.bophan,
+        chucvu: found[4] || nv.chucvu, kcbcu: found[5] || "",
+        bvmoi: found[6] || "", mabv: found[7] || ""
+      };
+    }
   }
   const old = ss.getSheetByName("DKCu"); let kcbcu="Không tìm thấy thông tin cũ (Đăng ký mới)";
   if(old){const a=old.getDataRange().getDisplayValues(); for(let i=3;i<a.length;i++) if(String(a[i][1]||"").trim().toUpperCase()===String(nv.hoten).trim().toUpperCase()){kcbcu=a[i][3]||kcbcu;break;}}
-  return {success:true,employee:nv,kcbcu:kcbcu};
+  return {
+    success:true,
+    employee:nv,
+    kcbcu: existingRegistration && existingRegistration.kcbcu ? existingRegistration.kcbcu : kcbcu,
+    alreadyRegistered: !!existingRegistration,
+    registration: existingRegistration
+  };
 }
 
 
@@ -532,7 +552,7 @@ function doPost(e) {
 
     if (data.action === "updateThoiHan") {
 
-      return updateThoiHan(data);
+      return resJson(updateThoiHan(data));
 
     }
 
@@ -1101,9 +1121,10 @@ function updateThoiHan(data) {
         === "ThoiHan"
     ) {
 
-      sheetCfg
-        .getRange(i + 1, 2)
-        .setValue(newDate);
+      const deadlineCell = sheetCfg.getRange(i + 1, 2);
+      // Lưu dạng chuỗi cố định để Sheets không tự đổi múi giờ/định dạng ngày.
+      deadlineCell.setNumberFormat("@");
+      deadlineCell.setValue(newDate);
 
       return {
 
@@ -1120,10 +1141,10 @@ function updateThoiHan(data) {
 
 
   // Nếu Config chưa có ThoiHan
-  sheetCfg.appendRow([
-    "ThoiHan",
-    newDate
-  ]);
+  const newRow = sheetCfg.getLastRow() + 1;
+  sheetCfg.getRange(newRow, 1).setValue("ThoiHan");
+  sheetCfg.getRange(newRow, 2).setNumberFormat("@");
+  sheetCfg.getRange(newRow, 2).setValue(newDate);
 
   return {
 
