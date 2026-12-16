@@ -116,8 +116,13 @@
 
       <form id="formDangKy" style="display:none;">
         <div class="mb-4">
-          <label class="form-label fw-bold text-secondary">1. Nhập Họ và Tên để xem nơi khám hiện tại:</label>
-          <input type="text" id="inputNV" class="form-control form-control-lg fs-6" placeholder="Gõ tên để tìm (không dấu hoặc có dấu)..." autocomplete="off">
+          <label class="form-label fw-bold text-secondary">1. Nhập số căn cước công dân (CCCD):</label>
+          <div class="input-group">
+            <input type="password" id="inputCCCD" class="form-control form-control-lg fs-6" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Nhập đủ 12 chữ số CCCD">
+            <button class="btn btn-outline-secondary" type="button" id="toggleCCCD" aria-label="Hiện hoặc ẩn CCCD"><i class="fas fa-eye"></i></button>
+            <button class="btn btn-primary" type="button" id="btnLookupCCCD">Tra cứu</button>
+          </div>
+          <div class="form-text">Số căn cước chỉ dùng để xác thực nhân viên, không hiển thị trong phiếu xác nhận.</div>
           <div id="boxNV" class="info-box mt-3">
             <p class="mb-1"><strong>Mã số NV:</strong> <span id="lblMaNV" class="text-primary fw-bold"></span></p>
             <p class="mb-1"><strong>Bộ phận:</strong> <span id="lblBoPhan"></span> | <strong>Chức vụ:</strong> <span id="lblChucVu"></span></p>
@@ -265,7 +270,7 @@
 <script>
   const API_URL = "https://script.google.com/macros/s/AKfycbyHKr32h5l-H4hBeWzmeu1NnMW6jOEw66dvmPePLmvdbLJXnoj6vgf21g1z1OZdM86hJQ/exec"; 
 
-  let db = { dscnv: [], dkcu: {}, benhvien: [] };
+  let db = { benhvien: [] };
   let selectedNV = null;
   let selectedBV = null;
 
@@ -364,48 +369,55 @@
       });
   });
 
+  async function apiPost(payload) {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) throw new Error("Không kết nối được máy chủ.");
+    return response.json();
+  }
+
   function initAutocompletes() {
-    $("#inputNV").autocomplete({
-      source: function(request, response) {
-        let term = removeVietnameseTones(request.term);
-        let matches = db.dscnv.filter(nv => removeVietnameseTones(nv.hoten).indexOf(term) !== -1);
-        response(matches.map(nv => ({ label: `${nv.hoten} (${nv.manv} - ${nv.bophan})`, value: nv.hoten, obj: nv })));
-      },
-      select: function(event, ui) {
-        selectedNV = ui.item.obj;
-        if (selectedNV.daDK) {
-          alert("❌ Nhân viên này đã thực hiện đăng ký trước đó rồi!");
-          $("#inputNV").val("");
-          $("#boxNV").slideUp();
-          selectedNV = null;
-          checkValid();
-          return false;
-        }
-        let keyCu = selectedNV.hoten.trim().toUpperCase();
-        let kcbCu = db.dkcu[keyCu] || "Không tìm thấy thông tin cũ (Đăng ký mới)";
+    $("#toggleCCCD").off("click").on("click", function() {
+      const input = document.getElementById("inputCCCD");
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      $(this).find("i").toggleClass("fa-eye fa-eye-slash");
+    });
+    $("#inputCCCD").off("input").on("input", function() {
+      this.value = this.value.replace(/\D/g, "").slice(0, 12);
+      selectedNV = null; selectedBV = null;
+      $("#boxNV,#boxBV").hide(); checkValid();
+    });
+    $("#btnLookupCCCD").off("click").on("click", async function() {
+      const cccd = $("#inputCCCD").val().trim();
+      if (!/^\d{12}$/.test(cccd)) { alert("Vui lòng nhập đúng 12 chữ số CCCD."); return; }
+      const btn = $(this); btn.prop("disabled", true).text("Đang tra cứu...");
+      try {
+        const res = await apiPost({action:"lookupByCCCD", cccd:cccd});
+        if (!res.success) { selectedNV=null; $("#boxNV").hide(); checkValid(); alert(res.msg || "Không tìm thấy nhân viên."); return; }
+        selectedNV = {...res.employee, cccd:cccd, kcbcu:res.kcbcu};
         $("#lblMaNV").text(selectedNV.manv);
         $("#lblBoPhan").text(selectedNV.bophan);
         $("#lblChucVu").text(selectedNV.chucvu);
-        $("#lblKCBCu").text(kcbCu);
-        $("#boxNV").slideDown();
-        checkValid();
-      }
+        $("#lblKCBCu").text(selectedNV.kcbcu);
+        $("#boxNV").slideDown(); checkValid();
+      } catch(err) { alert(err.message || "Lỗi tra cứu."); }
+      finally { btn.prop("disabled", false).text("Tra cứu"); }
     });
-
     $("#inputBV").autocomplete({
       source: function(request, response) {
         let term = removeVietnameseTones(request.term);
         let matches = db.benhvien.filter(bv => !bv.dongCua && removeVietnameseTones(bv.tenbv).indexOf(term) !== -1);
-        response(matches.map(bv => ({ label: `${bv.tenbv} (${bv.mabv})`, value: bv.tenbv, obj: bv })));
+        response(matches.map(bv => ({label:`${bv.tenbv} (${bv.mabv})`,value:bv.tenbv,obj:bv})));
       },
       select: function(event, ui) {
         selectedBV = ui.item.obj;
-        $("#lblMaBV").text(selectedBV.mabv);
-        $("#lblDKBanDau").text(selectedBV.dk_bandau);
-        $("#lblDiaChi").text(selectedBV.diachi);
-        $("#lblGhiChu").text(selectedBV.ghichu || "Không có");
-        $("#boxBV").slideDown();
-        checkValid();
+        $("#lblMaBV").text(selectedBV.mabv); $("#lblDKBanDau").text(selectedBV.dk_bandau);
+        $("#lblDiaChi").text(selectedBV.diachi); $("#lblGhiChu").text(selectedBV.ghichu || "Không có");
+        $("#boxBV").slideDown(); checkValid();
       }
     });
   }
@@ -431,6 +443,8 @@
     targetBtn.html('<span class="spinner-border spinner-border-sm"></span> Đang xử lý...').attr("disabled", "disabled");
     
     let payload = {
+      action: "register",
+      cccd: selectedNV.cccd,
       hoten: selectedNV.hoten, 
       manv: selectedNV.manv, 
       bophan: selectedNV.bophan, 
@@ -442,13 +456,9 @@
 
     let savedMaNV = selectedNV.manv;
 
-    fetch(API_URL, { 
-      method: "POST", 
-      mode: "no-cors", 
-      headers: { "Content-Type": "text/plain" }, 
-      body: JSON.stringify(payload) 
-    })
-    .then(() => {
+    apiPost(payload)
+    .then((result) => {
+      if (!result.success) throw new Error(result.msg || "Đăng ký không thành công.");
       let now = new Date();
       $("#cfHoten").text(payload.hoten);
       $("#cfMaNV").text(payload.manv);
@@ -463,7 +473,7 @@
       // Không đợi lệnh tải file của iOS phản hồi (tránh bị block treo trang)
       // Hiển thị thông báo thành công và reload luôn sau đó
       setTimeout(() => {
-        alert("✅ Đăng ký hoàn tất!\n\n[Lưu ý trên iPhone]: Nếu có thông báo hỏi tải ảnh, bạn hãy bấm 'Tải về'. Ảnh phiếu sẽ nằm trong ứng dụng 'Tệp' (Files) của máy.");
+        alert("✅ Đăng ký hoàn tất!");
         location.reload();
       }, 800);
     })

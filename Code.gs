@@ -53,6 +53,51 @@
 // ============================================================
 
 const TZ = "Asia/Ho_Chi_Minh";
+// DÁN ID Google Spreadsheet vào đây (đoạn giữa /d/ và /edit trong URL).
+const SPREADSHEET_ID = "1R_jp5KFj-v8T8A8aFtZJgHqJisbDSKHsLb5QhsjNvQI";
+// Để trống để tự dò theo tiêu đề CCCD/Số căn cước; nếu tiêu đề không chuẩn,
+// nhập chữ cột, ví dụ "H". Dữ liệu CCCD phải được lưu dạng văn bản.
+const DSCNV_CCCD_COLUMN = "C";
+
+function getSpreadsheet_() {
+  if (!SPREADSHEET_ID || SPREADSHEET_ID === "PASTE_GOOGLE_SHEET_ID_HERE") {
+    throw new Error("Chưa cấu hình SPREADSHEET_ID trong Code.gs.");
+  }
+  return SpreadsheetApp.openById(SPREADSHEET_ID);
+}
+function digitsOnly_(v) { return String(v == null ? "" : v).replace(/\D/g, ""); }
+function columnToIndex_(letters) {
+  let n = 0; String(letters).toUpperCase().split("").forEach(c => n = n * 26 + c.charCodeAt(0) - 64); return n - 1;
+}
+function getCccdColumn_(headers) {
+  if (DSCNV_CCCD_COLUMN) return columnToIndex_(DSCNV_CCCD_COLUMN);
+  const keys = ["cccd", "so can cuoc", "so cccd", "can cuoc cong dan", "cmnd/cccd"];
+  const norm = v => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g,"d").toLowerCase().trim();
+  return headers.findIndex(h => keys.some(k => norm(h).includes(k)));
+}
+function lookupEmployeeByCCCD_(cccd) {
+  const id = digitsOnly_(cccd);
+  if (!/^\d{12}$/.test(id)) return {success:false,msg:"CCCD phải gồm đúng 12 chữ số."};
+  const ss = getSpreadsheet_(), sh = ss.getSheetByName("DSCNV");
+  if (!sh || sh.getLastRow() < 2) return {success:false,msg:"Không có dữ liệu DSCNV."};
+  const values = sh.getDataRange().getDisplayValues();
+  const cccdCol = getCccdColumn_(values[0]);
+  if (cccdCol < 0) return {success:false,msg:"Không tìm thấy cột CCCD. Hãy đặt tiêu đề cột là CCCD/Số căn cước hoặc cấu hình DSCNV_CCCD_COLUMN."};
+  const matches = [];
+  for (let i=1;i<values.length;i++) if (digitsOnly_(values[i][cccdCol]) === id) {
+    matches.push({hoten:values[i][1]||"",manv:values[i][3]||"",bophan:values[i][5]||"",chucvu:values[i][7]||""});
+  }
+  if (matches.length !== 1) return {success:false,msg:matches.length ? "CCCD bị trùng trong DSCNV. Vui lòng liên hệ nhân sự." : "Không tìm thấy nhân viên có CCCD này."};
+  const nv = matches[0];
+  const dk = ss.getSheetByName("DangKyMoi");
+  if (dk && dk.getLastRow()>1) {
+    const rows=dk.getRange(2,1,dk.getLastRow()-1,Math.max(9,dk.getLastColumn())).getDisplayValues();
+    if (rows.some(r => String(r[2]||"").trim().toUpperCase()===String(nv.manv).trim().toUpperCase() || digitsOnly_(r[8])===id)) return {success:false,alreadyRegistered:true,msg:"Nhân viên này đã đăng ký trước đó."};
+  }
+  const old = ss.getSheetByName("DKCu"); let kcbcu="Không tìm thấy thông tin cũ (Đăng ký mới)";
+  if(old){const a=old.getDataRange().getDisplayValues(); for(let i=3;i<a.length;i++) if(String(a[i][1]||"").trim().toUpperCase()===String(nv.hoten).trim().toUpperCase()){kcbcu=a[i][3]||kcbcu;break;}}
+  return {success:true,employee:nv,kcbcu:kcbcu};
+}
 
 
 // ============================================================
@@ -60,7 +105,7 @@ const TZ = "Asia/Ho_Chi_Minh";
 // ============================================================
 
 function getConfig() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getSpreadsheet_();
   const sheetCfg = ss.getSheetByName("Config");
 
   let config = {
@@ -189,7 +234,7 @@ function doGet(e) {
 
   try {
 
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const ss = getSpreadsheet_();
 
     const config = getConfig();
 
@@ -386,8 +431,6 @@ function doGet(e) {
 
       success: true,
 
-      dscnv: dscnv,
-
       dkcu: dkcu,
 
       benhvien: benhvien,
@@ -421,9 +464,6 @@ function doGet(e) {
 
 function doPost(e) {
 
-  const ss =
-    SpreadsheetApp.getActiveSpreadsheet();
-
   try {
 
     if (!e || !e.postData || !e.postData.contents) {
@@ -442,6 +482,11 @@ function doPost(e) {
       JSON.parse(
         e.postData.contents
       );
+    const ss = getSpreadsheet_();
+
+    if (data.action === "lookupByCCCD") {
+      return resJson(lookupEmployeeByCCCD_(data.cccd));
+    }
 
 
     // ========================================================
@@ -606,10 +651,12 @@ function doPost(e) {
         ? data.manv.toString().trim()
         : "";
 
-    const bophan =
-      data.bophan
-        ? data.bophan.toString().trim()
-        : "";
+    const bophan = data.bophan ? data.bophan.toString().trim() : "";
+    const cccd = digitsOnly_(data.cccd);
+
+    if (!/^\d{12}$/.test(cccd)) return resJson({success:false,msg:"CCCD không hợp lệ (cần đúng 12 chữ số)."});
+    const verified = lookupEmployeeByCCCD_(cccd);
+    if (!verified.success || verified.employee.manv.toUpperCase() !== manv.toUpperCase()) return resJson({success:false,msg:"Không xác thực được nhân viên từ CCCD. Vui lòng tra cứu lại."});
 
     if (!hoten || !manv) {
 
@@ -644,7 +691,8 @@ function doPost(e) {
         "Chức vụ",
         "KCB Cũ",
         "KCB Mới",
-        "Mã BV Mới"
+        "Mã BV Mới",
+        "CCCD"
 
       ]);
 
@@ -722,7 +770,8 @@ function doPost(e) {
 
       data.bvmoi || "",
 
-      data.mabv || ""
+      data.mabv || "",
+      "'" + cccd
 
     ]);
 
@@ -766,7 +815,7 @@ function adminLogin(data) {
   ) {
 
     const ss =
-      SpreadsheetApp.getActiveSpreadsheet();
+      getSpreadsheet_();
 
     const sheetDK =
       ss.getSheetByName("DangKyMoi");
@@ -833,7 +882,9 @@ function adminLogin(data) {
             rows[i][6] || "",
 
           mabv:
-            rows[i][7] || ""
+            rows[i][7] || "",
+          cccd:
+            rows[i][8] || ""
 
         });
 
@@ -1001,7 +1052,7 @@ function checkAdmin(data) {
 function updateThoiHan(data) {
 
   const ss =
-    SpreadsheetApp.getActiveSpreadsheet();
+    getSpreadsheet_();
 
   const sheetCfg =
     ss.getSheetByName("Config");
@@ -1093,7 +1144,7 @@ function updateThoiHan(data) {
 function deleteDangKy(data) {
 
   const ss =
-    SpreadsheetApp.getActiveSpreadsheet();
+    getSpreadsheet_();
 
   const sheet =
     ss.getSheetByName("DangKyMoi");
@@ -1155,7 +1206,7 @@ function deleteDangKy(data) {
 function deleteAllDangKy() {
 
   const ss =
-    SpreadsheetApp.getActiveSpreadsheet();
+    getSpreadsheet_();
 
   const sheet =
     ss.getSheetByName("DangKyMoi");
@@ -1211,7 +1262,7 @@ function deleteAllDangKy() {
 function uploadSheet(sheetName, rows) {
 
   const ss =
-    SpreadsheetApp.getActiveSpreadsheet();
+    getSpreadsheet_();
 
   if (
     !rows ||
