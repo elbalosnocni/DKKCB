@@ -124,6 +124,7 @@
           </div>
           <div class="form-text">Số căn cước chỉ dùng để xác thực nhân viên, không hiển thị trong phiếu xác nhận.</div>
           <div id="boxNV" class="info-box mt-3">
+            <p class="mb-1"><strong>Họ tên:</strong> <span id="lblHoten" class="text-primary fw-bold"></span></p>
             <p class="mb-1"><strong>Mã số NV:</strong> <span id="lblMaNV" class="text-primary fw-bold"></span></p>
             <p class="mb-1"><strong>Bộ phận:</strong> <span id="lblBoPhan"></span> | <strong>Chức vụ:</strong> <span id="lblChucVu"></span></p>
             <p class="mb-0 text-danger"><strong>Nơi KCB Hiện Tại:</strong> <span id="lblKCBCu"></span></p>
@@ -399,6 +400,7 @@
         const res = await apiPost({action:"lookupByCCCD", cccd:cccd});
         if (!res.success) { selectedNV=null; $("#boxNV").hide(); checkValid(); alert(res.msg || "Không tìm thấy nhân viên."); return; }
         selectedNV = {...res.employee, cccd:cccd, kcbcu:res.kcbcu};
+        $("#lblHoten").text(selectedNV.hoten);
         $("#lblMaNV").text(selectedNV.manv);
         $("#lblBoPhan").text(selectedNV.bophan);
         $("#lblChucVu").text(selectedNV.chucvu);
