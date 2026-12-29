@@ -7,8 +7,8 @@
 
   var THEMES = {
     noel:       { items: ['dot','dot','dot','❄'], text: '🎄 Giáng Sinh an lành!' },
-    newyear:    { items: ['🎉','✨','🎊'],         text: '🎆 Chúc mừng năm mới!' },
-    tet:        { items: ['🌼','🌸','🌼','🧧'],    text: '🧧 Chúc mừng năm mới, an khang thịnh vượng!' },
+    newyear:    { items: ['✨'],         text: '✨ Chúc mừng năm mới!' },
+    tet:        { items: ['🌼','🌸',✨,'🧧'],    text: '🧧 Chúc mừng năm mới, an khang thịnh vượng!' },
     women:      { items: ['🌸','🌷','💐'],         text: '🌷 Chúc mừng ngày Phụ nữ!' },
     liberation: { items: ['⭐','✨'],              text: '⭐ Mừng lễ 30/4 – 1/5!' },
     national:   { items: ['⭐','✨'],              text: '⭐ Mừng Quốc khánh 2/9!' },
